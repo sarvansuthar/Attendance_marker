@@ -73,7 +73,7 @@ class Simulator
 private:
     /* data */
     int PC = 0x0;
-    bool DataForwarding = false;
+    bool DataForwarding = true;
     bool flushing = false;
     int stalls = 0;
     bool stall_installed = false;
@@ -233,24 +233,35 @@ public:
         if (!DataForwarding)
         {
             // Original stall logic (no forwarding)
-            stall_installed = false;
             if (current.rs1_reg != 0)
             {
-                if ((!Data.null && current.rs1_reg == Data.rd) ||
-                    (!EX.null && current.rs1_reg == EX.rd) ||
-                    (!MEM.null && current.rs1_reg == MEM.rd))
+                if ((!Data.null && current.rs1_reg == Data.rd))
                 {
                     stall_installed = true;
-                    stallneeded = 3;
+                    stallneeded = max(stallneeded,3);
+                }
+                else if((!EX.null && current.rs1_reg == EX.rd)){
+                    stall_installed = true;
+                    stallneeded = max(stallneeded,2);
+                }
+                else if((!MEM.null && current.rs1_reg == MEM.rd)){
+                    stall_installed = true;
+                    stallneeded = max(stallneeded,1);
                 }
             }
             if (current.rs2_reg != 0 && is_rs2[current.i_type])
             {
-                if ((!Data.null && current.rs2_reg == Data.rd) ||
-                    (!EX.null && current.rs2_reg == EX.rd) ||
-                    (!MEM.null && current.rs2_reg == MEM.rd))
+                if ((!Data.null && current.rs2_reg == Data.rd))
                 {
                     stallneeded = std::max(stallneeded, 3);
+                    stall_installed = true;
+                }
+                else if((!EX.null && current.rs2_reg == EX.rd)){
+                    stallneeded = std::max(stallneeded, 2);
+                    stall_installed = true;
+                }
+                else if((!MEM.null && current.rs2_reg == MEM.rd)){
+                    stallneeded = std::max(stallneeded, 1);
                     stall_installed = true;
                 }
             }
@@ -258,62 +269,71 @@ public:
         else
         {
             // Forwarding-enabled logic: Stall only for load-use hazards
-            if (current.rs1_reg != 0)
+            if (current.rs1_reg != 0 )
             {
-                if (!Data.null && current.rs1_reg == Data.rd)
+                if (!EX.null && current.rs1_reg == EX.rd)
                 {
-                    if (Data.i_type == "0000011" || (current.i_type == "1100011" && !branch_prediction))
+                    if (EX.i_type == "0000011")
                     {
-                        stallneeded = 1;
+                        stallneeded = max(stallneeded,1);
                         stall_installed = true;
                     }
-                    else
-                    {
-                        current.rs1 = Data.EX;
-                    }
-                }
-                else if (!EX.null && EX.rd == current.rs1_reg)
-                {
-                    // Load-use hazard: EX stage is a load, result not ready yet
-                    if (EX.i_type == "0000011" || (current.i_type == "1100011" && !branch_prediction))
-                    {
-                        stallneeded = 1;
-                        stall_installed = true;
-                    }
-                    else
+                    else if(EX.i_type != "0100011" && EX.i_type != "1100011")
                     {
                         current.rs1 = EX.EX;
+                        if(EX.EX == 40) cout<<"I caught inside EX-1"<<endl;
                     }
+                }
+                else if (!MEM.null && MEM.rd == current.rs1_reg)
+                {
+                    // Load-use hazard: EX stage is a load, result not ready yet
+                    
+                    if(MEM.i_type == "0000011"){
+                        current.rs1 = MEM.data;
+                        if(MEM.data == 40) cout<<"I caught inside MEM_data-1"<<endl;
+                    }
+                    else if(MEM.i_type != "0100011" && MEM.i_type != "1100011"){
+                        current.rs1 = MEM.EX;
+                        if(MEM.EX == 40) cout<<"I caught inside MEM_EX-1"<<endl;
+                    }
+                }
+                else{
+                    stall_installed = false;
+                    stallneeded = 0;
                 }
             }
 
-            if (current.rs2_reg != 0)
+            if (current.rs2_reg != 0 && is_rs2[current.i_type])
             {
 
-                if (!Data.null && current.rs2_reg == Data.rd)
+                if (!EX.null && current.rs2_reg == EX.rd)
                 {
-                    if (Data.i_type == "0000011" || (current.i_type == "1100011" && branch_prediction))
+                    if (EX.i_type == "0000011")
                     {
-                        stallneeded = 1;
+                        stallneeded = max(stallneeded,1);
                         stall_installed = true;
                     }
-                    else
-                    {
-                        current.rs2 = Data.EX;
-                    }
-                }
-
-                else if (!EX.null && EX.rd == current.rs2_reg)
-                {
-                    if (EX.i_type == "0000011" || (current.i_type == "1100011" && branch_prediction))
-                    {
-                        stallneeded = std::max(stallneeded, 1);
-                        stall_installed = true;
-                    }
-                    else
+                    else if(EX.i_type != "0100011" && EX.i_type != "1100011")
                     {
                         current.rs2 = EX.EX;
                     }
+                }
+
+                else if (!MEM.null && MEM.rd == current.rs2_reg)
+                {
+                    if(MEM.i_type == "0000011"){
+                        current.rs2 = MEM.data;
+                        if(MEM.data == 40) cout<<"I caught inside MEM_data-2"<<endl;
+                    }
+                    else if(MEM.i_type != "0100011" && MEM.i_type != "1100011"){
+                        current.rs2 = MEM.EX;
+                        if(MEM.EX == 40) cout<<"I caught inside MEM_EX-2"<<endl;
+                    }
+                    
+                }
+                else{
+                    stall_installed = false;
+                    stallneeded = 0;
                 }
             }
         }
@@ -1063,6 +1083,8 @@ public:
             }
 
             memory_buffer = memory(EX);
+
+            MEM = memory_buffer;
             // Memory
             if (!EX.null)
             {
@@ -1076,6 +1098,7 @@ public:
 
             EX_buffer = execute(Data);
             // Execute
+            EX = EX_buffer;
             if (!Data.null)
             {
                 active_stages = true;
@@ -1129,10 +1152,8 @@ public:
                 break;
             }
 
-            MEM = memory_buffer;
             memory_buffer.null = true;
 
-            EX = EX_buffer;
             EX_buffer.null = true;
 
             // data transfer
@@ -1155,7 +1176,7 @@ public:
                 IR_Buffer.null = true;
                 Data.null = true;
             }
-            cout << "Cycle " << cycles << endl;
+            // cout << "Cycle " << cycles << endl;
             outFile << "Cycle " << cycles++ << endl;
             outFile << F << endl;
             outFile << D << endl;
