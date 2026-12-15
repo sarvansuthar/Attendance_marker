@@ -1,0 +1,135 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DIRECT_URL")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  student      Student?
+  admin        Admin?
+}
+
+model Student {
+  id            String                   @id @default(cuid())
+  userId        String                   @unique
+  studentNumber String                   @unique
+  department    String?
+  user          User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  enrollments   Enrollment[]
+  attendances   Attendance[]
+  claims        PendingAttendanceClaim[]
+  createdAt     DateTime                 @default(now())
+
+  @@index([studentNumber])
+}
+
+model Admin {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+}
+
+model Course {
+  id          String              @id @default(cuid())
+  code        String
+  name        String
+  className   String
+  createdAt   DateTime            @default(now())
+  enrollments Enrollment[]
+  sessions    AttendanceSession[]
+
+  @@unique([code, className])
+  @@index([className])
+}
+
+model Enrollment {
+  id        String   @id @default(cuid())
+  studentId String
+  courseId  String
+  student   Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  course    Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([studentId, courseId])
+  @@index([courseId])
+}
+
+model AttendanceSession {
+  id        String                   @id @default(cuid())
+  courseId  String
+  startedAt DateTime                 @default(now())
+  endedAt   DateTime?
+  status    String                   @default("ACTIVE")
+  course    Course                   @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  qrTokens  QRToken[]
+  claims    PendingAttendanceClaim[]
+  records   Attendance[]
+
+  @@index([status, startedAt])
+  @@index([courseId, status])
+}
+
+model QRToken {
+  id        String                   @id @default(cuid())
+  sessionId String
+  slot      Int
+  tokenHash String                   @unique
+  issuedAt  DateTime                 @default(now())
+  expiresAt DateTime
+  session   AttendanceSession        @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  claims    PendingAttendanceClaim[]
+
+  @@unique([sessionId, slot])
+  @@index([sessionId, expiresAt])
+}
+
+model PendingAttendanceClaim {
+  id          String            @id @default(cuid())
+  tokenHash   String            @unique
+  sessionId   String
+  qrTokenId   String
+  browserHash String
+  studentId   String?
+  createdAt   DateTime          @default(now())
+  expiresAt   DateTime
+  completedAt DateTime?
+  session     AttendanceSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  qrToken     QRToken           @relation(fields: [qrTokenId], references: [id], onDelete: Cascade)
+  student     Student?          @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt, completedAt])
+  @@index([sessionId])
+  @@index([studentId, expiresAt])
+}
+
+model Attendance {
+  id        String            @id @default(cuid())
+  sessionId String
+  studentId String
+  markedAt  DateTime          @default(now())
+  session   AttendanceSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  student   Student           @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, studentId])
+  @@index([studentId, markedAt])
+  @@index([sessionId, markedAt])
+}
+
+model RateLimitBucket {
+  key             String   @id
+  windowStartedAt DateTime
+  count           Int
+
+  @@index([windowStartedAt])
+}

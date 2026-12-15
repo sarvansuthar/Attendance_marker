@@ -1,0 +1,3 @@
+{
+  "buildCommand": "npm run db:migrate:postgres && npm run db:seed:postgres && npm run build"
+}

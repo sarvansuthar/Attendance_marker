@@ -1,39 +1,59 @@
 {
-  "name": "frontend",
-  "version": "0.1.0",
+  "name": "campus-attendance",
+  "version": "1.0.0",
   "private": true,
-  "dependencies": {
-    "@testing-library/dom": "^10.4.0",
-    "@testing-library/jest-dom": "^6.6.3",
-    "@testing-library/react": "^16.2.0",
-    "@testing-library/user-event": "^13.5.0",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0",
-    "react-scripts": "5.0.1",
-    "web-vitals": "^2.1.4"
+  "engines": {
+    "node": ">=18.18.0"
   },
   "scripts": {
-    "start": "react-scripts start",
-    "build": "react-scripts build",
-    "test": "react-scripts test",
-    "eject": "react-scripts eject"
+    "predev": "prisma generate --schema prisma/postgres/schema.prisma",
+    "dev": "next dev",
+    "dev:postgres": "npm run db:generate:postgres && next dev",
+    "build": "next build",
+    "start": "next start",
+    "db:generate": "prisma generate --schema prisma/postgres/schema.prisma",
+    "db:generate:postgres": "prisma generate --schema prisma/postgres/schema.prisma",
+    "db:migrate": "prisma migrate dev --schema prisma/postgres/schema.prisma",
+    "db:deploy": "prisma migrate deploy --schema prisma/postgres/schema.prisma",
+    "db:seed": "prisma db seed",
+    "db:migrate:postgres": "prisma migrate deploy --schema prisma/postgres/schema.prisma",
+    "db:seed:postgres": "npm run db:generate:postgres && prisma db seed"
   },
-  "eslintConfig": {
-    "extends": [
-      "react-app",
-      "react-app/jest"
-    ]
+  "dependencies": {
+    "@prisma/client": "^6.19.3",
+    "@supabase/ssr": "^0.12.7",
+    "@supabase/supabase-js": "^2.120.0",
+    "@types/nodemailer": "^8.0.2",
+    "bcryptjs": "3.0.2",
+    "csv-parse": "7.0.3",
+    "exceljs": "4.4.0",
+    "jose": "5.10.0",
+    "next": "15.5.29",
+    "nodemailer": "^10.6.7",
+    "qrcode.react": "4.2.0",
+    "react": "19.1.1",
+    "react-dom": "19.1.1",
+    "zod": "4.6.7"
   },
-  "browserslist": {
-    "production": [
-      ">0.2%",
-      "not dead",
-      "not op_mini all"
-    ],
-    "development": [
-      "last 1 chrome version",
-      "last 1 firefox version",
-      "last 1 safari version"
-    ]
+  "devDependencies": {
+    "@types/bcryptjs": "2.4.6",
+    "@types/node": "22.19.1",
+    "@types/react": "19.1.16",
+    "@types/react-dom": "19.1.11",
+    "autoprefixer": "10.4.22",
+    "postcss": "8.5.23",
+    "prisma": "^6.19.3",
+    "tailwindcss": "3.4.17",
+    "typescript": "5.9.3"
+  },
+  "overrides": {
+    "archiver": "7.0.1",
+    "archiver-utils": "5.0.2",
+    "postcss": "8.5.23",
+    "unzipper": "0.12.4",
+    "uuid": "11.1.1"
+  },
+  "prisma": {
+    "seed": "node prisma/seed.js"
   }
 }
