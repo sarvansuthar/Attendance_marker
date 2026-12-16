@@ -70,6 +70,15 @@ export function AdminPortal() {
 
   useEffect(() => {
     let active = true;
+    let authenticated = false;
+    let dashboardLoading = false;
+    const refreshDashboard = async () => {
+      if (!active || !authenticated || dashboardLoading || document.visibilityState !== "visible") return;
+      dashboardLoading = true;
+      try { await loadDashboard(); }
+      catch (reason) { if (active) setError(reason instanceof Error ? reason.message : "Could not refresh dashboard"); }
+      finally { dashboardLoading = false; }
+    };
     fetch("/api/auth/me")
       .then(async (response) => {
         const result = await response.json();
@@ -87,27 +96,33 @@ export function AdminPortal() {
           router.replace("/student");
           return;
         }
-        await Promise.all([loadDashboard(), loadManagementData()]);
+        authenticated = true;
+        await Promise.all([refreshDashboard(), loadManagementData()]);
       })
       .catch((reason) => setError(reason instanceof Error ? reason.message : "Could not load admin portal"))
       .finally(() => { if (active) setBusy(false); });
-    const refresh = window.setInterval(() => {
-      void loadDashboard().catch((reason) => setError(reason instanceof Error ? reason.message : "Could not refresh dashboard"));
-    }, 5000);
-    return () => { active = false; window.clearInterval(refresh); };
+    const refresh = window.setInterval(() => void refreshDashboard(), 10_000);
+    const onVisibilityChange = () => { if (document.visibilityState === "visible") void refreshDashboard(); };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => { active = false; window.clearInterval(refresh); document.removeEventListener("visibilitychange", onVisibilityChange); };
   }, [loadDashboard, loadManagementData, router]);
 
   useEffect(() => {
-    if (!selectedSession) {
+    if (!selectedSession || tab !== "overview") {
       setQr(null);
       setAttendance([]);
       return;
     }
+    setQr(null);
+    setAttendance([]);
+    setSeconds(0);
     let active = true;
     let qrLoading = false;
+    let attendanceLoading = false;
     let qrExpiresAt = 0;
+    let nextQrAttemptAt = 0;
     const loadQr = async () => {
-      if (qrLoading) return;
+      if (qrLoading || document.visibilityState !== "visible" || Date.now() < nextQrAttemptAt) return;
       qrLoading = true;
       try {
         const data = await requestJson<{ url: string; expiresAt: string }>(`/api/sessions/${selectedSession}/qr`, { cache: "no-store" });
@@ -117,17 +132,22 @@ export function AdminPortal() {
           setSeconds(Math.max(0, Math.ceil((qrExpiresAt - Date.now()) / 1000)));
         }
       } catch (reason) {
+        nextQrAttemptAt = Date.now() + 5_000;
         if (active) setError(reason instanceof Error ? reason.message : "Could not refresh QR code");
       } finally {
         qrLoading = false;
       }
     };
     const loadAttendance = async () => {
+      if (attendanceLoading || document.visibilityState !== "visible") return;
+      attendanceLoading = true;
       try {
         const data = await requestJson<{ records: AttendanceRecord[] }>(`/api/admin/attendance/${selectedSession}`, { cache: "no-store" });
         if (active) setAttendance(data.records);
       } catch (reason) {
         if (active) setError(reason instanceof Error ? reason.message : "Could not refresh attendance");
+      } finally {
+        attendanceLoading = false;
       }
     };
     void loadQr();
@@ -136,10 +156,14 @@ export function AdminPortal() {
       const remaining = qrExpiresAt ? Math.max(0, Math.ceil((qrExpiresAt - Date.now()) / 1000)) : 0;
       setSeconds(remaining);
       if (!qrExpiresAt || Date.now() >= qrExpiresAt) void loadQr();
-      void loadAttendance();
     }, 1000);
-    return () => { active = false; window.clearInterval(timer); };
-  }, [selectedSession]);
+    const attendanceTimer = window.setInterval(() => void loadAttendance(), 5_000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") { void loadQr(); void loadAttendance(); }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => { active = false; window.clearInterval(timer); window.clearInterval(attendanceTimer); document.removeEventListener("visibilitychange", onVisibilityChange); };
+  }, [selectedSession, tab]);
 
   const activeSessions = dashboard?.sessions ?? [];
   const sessionById = useMemo(() => new Map(activeSessions.map((session) => [session.id, session])), [activeSessions]);
@@ -349,11 +373,10 @@ export function AdminPortal() {
                     )}
                     {active && <button className="button button-danger" onClick={() => void endSession(active.id)} style={{ width: "100%" }}>End session</button>}
                   </div>
-                  {active && qr && (
+                  {active && (
                     <div className="qr-panel" style={{ borderTop: "1px solid var(--line)" }}>
                       <div className="eyebrow">SCAN TO MARK ATTENDANCE</div>
-                      <div className="qr-code"><QRCodeSVG value={qr.url} size={210} level="H" /></div>
-                      <div className="countdown">Refreshes in {seconds}s</div>
+                      {qr && seconds > 0 ? <><div className="qr-code"><QRCodeSVG value={qr.url} size={210} level="H" /></div><div className="countdown">Refreshes in {seconds}s</div></> : <div className="muted" role="status">Refreshing QR code…</div>}
                       <p className="muted" style={{ fontSize: 11, lineHeight: 1.5 }}>Students can scan with their phone camera. The signed QR expires every 30 seconds.</p>
                     </div>
                   )}

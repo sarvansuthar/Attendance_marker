@@ -69,6 +69,7 @@ async function performScan(token: string, router: ReturnType<typeof useRouter>):
       router.replace(result.redirectTo);
       return { title: "Continue to sign in", detail: "Your scan is saved securely in this browser." };
     }
+    if (result.recorded) return recordedState(result);
     return await performCompletion();
   } catch (reason) {
     return { title: "Could not check in", detail: reason instanceof Error ? reason.message : "Try scanning again.", error: true };
@@ -80,11 +81,12 @@ async function performCompletion(): Promise<State> {
     const response = await fetch("/api/attendance/complete", { method: "POST" });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error ?? "Could not record attendance");
-    return {
-      title: "Attendance recorded",
-      detail: `${result.course.code} ${result.course.name} · ${new Date(result.markedAt).toLocaleString()}`,
-    };
+    return recordedState(result);
   } catch (reason) {
     return { title: "Could not check in", detail: reason instanceof Error ? reason.message : "Try scanning again.", error: true };
   }
+}
+
+function recordedState(result: { course: { code: string; name: string }; markedAt: string }): State {
+  return { title: "Attendance recorded", detail: `${result.course.code} ${result.course.name} · ${new Date(result.markedAt).toLocaleString()}` };
 }

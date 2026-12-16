@@ -9,7 +9,7 @@ Full-stack attendance portals built with Next.js App Router, TypeScript, Tailwin
 - Passwords are bcrypt-hashed. A 150-day signed session is held in an HTTP-only, same-site cookie.
 - Students use the Forgot password flow for first-time setup and recovery. An eight-digit code expires after ten minutes, is stored as a keyed hash, and is consumed once. Reset requests and attempts are rate-limited. A password change invalidates existing sessions.
 - Admin routes check the current database user and role. Student IDs are derived from that authenticated user, never from request data.
-- A QR endpoint issues a deterministic HMAC-signed token for the current 30-second time slot. A token hash is persisted only when a valid scan starts a claim; refreshing the QR does not create database rows. Tokens from previous slots cannot start new claims.
+- A QR endpoint issues a deterministic HMAC-signed token for the current 30-second time slot. Signed-in students record attendance directly; a token hash is persisted only when a signed-out student starts a claim. Refreshing the QR does not create database rows. Tokens from previous slots cannot start new claims.
 - A scan first validates the QR on the server. If the student is signed out, the server stores a two-minute, browser-bound pending claim and sets its opaque credential in an HTTP-only cookie. Login redirects to claim completion without carrying the QR token through the login URL.
 - Claim completion verifies the browser binding, authenticated student, enrollment, session state, and expiry in a database transaction. A unique `(sessionId, studentId)` constraint prevents duplicate attendance.
 - Attendance endpoints use database-backed rate-limit buckets.
@@ -49,6 +49,16 @@ Requirements: Node.js 18.18 or newer, npm, and a PostgreSQL database. Use a sepa
 
 For Supabase, use the transaction-pooler URI (port `6543`, with `pgbouncer=true`) for `DATABASE_URL` and the session-pooler URI (port `5432`) for `DIRECT_URL`. Never commit `.env` or share the connection URIs. The active schema and migration history are in `prisma/postgres/`; the older SQLite migration history under `prisma/migrations/` is not used by the npm database commands. Use `npm run db:migrate` to create development migrations against a disposable development database; use `npm run db:deploy` to apply committed migrations.
 
+## Attendance tests
+
+Create a disposable local PostgreSQL database whose name starts with `campus_attendance_test`, generate the Prisma client, and apply the existing migrations to that database. Set both `DATABASE_URL` and `DIRECT_URL` to its connection URL when running `npm run db:deploy`. Then run:
+
+```sh
+ATTENDANCE_TEST_DATABASE_URL='postgresql://USER:PASSWORD@localhost:5432/campus_attendance_test' npm run test:attendance
+```
+
+The tests use local test fixtures and check concurrent scans, duplicate prevention, session closure, enrollment removal, and pending claims. The test command refuses non-local databases. Do not use a production database.
+
 ## API overview
 
 | Endpoint | Access | Purpose |
@@ -64,7 +74,7 @@ For Supabase, use the transaction-pooler URI (port `6543`, with `pgbouncer=true`
 | `POST /api/sessions/start` | Admin | Start a course attendance session |
 | `POST /api/sessions/end` | Admin | End a session (`{ "sessionId": "..." }`) |
 | `GET /api/sessions/:id/qr` | Admin | Get the current scan URL and expiry |
-| `POST /api/attendance/claim` | Public or student, rate-limited | Validate QR and create a pending claim |
+| `POST /api/attendance/claim` | Public or student, rate-limited | Validate QR and record attendance or create a pending claim |
 | `POST /api/attendance/complete` | Student, rate-limited | Complete the browser-bound pending claim |
 | `GET /api/student/attendance` | Student | Attendance percentage, courses, and history |
 | `GET /api/admin/dashboard` | Admin | Dashboard counts and recent sessions |

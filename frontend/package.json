@@ -11,6 +11,7 @@
     "dev:postgres": "npm run db:generate:postgres && next dev",
     "build": "next build",
     "start": "next start",
+    "test:attendance": "node tests/attendance-concurrency.cjs",
     "db:generate": "prisma generate --schema prisma/postgres/schema.prisma",
     "db:generate:postgres": "prisma generate --schema prisma/postgres/schema.prisma",
     "db:migrate": "prisma migrate dev --schema prisma/postgres/schema.prisma",

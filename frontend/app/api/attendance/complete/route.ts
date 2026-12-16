@@ -6,11 +6,12 @@ import { NextResponse } from "next/server";
 
 export async function POST(request: Request) {
   try {
-    if (!(await rateLimit(`complete:${requestAddress(request)}`, 20, 60))) {
+    if (!(await rateLimit(`complete:${requestAddress(request)}`, 120, 60))) {
       return messageResponse("Too many attendance attempts. Try again shortly.", 429);
     }
     const user = await requireRole("STUDENT");
     if (user instanceof Response) return user;
+    if (!(await rateLimit(`complete-student:${user.id}`, 10, 60))) return messageResponse("Too many attendance attempts. Try again shortly.", 429);
     const result = await completePendingClaim(user);
     const response = NextResponse.json({
       success: true,
