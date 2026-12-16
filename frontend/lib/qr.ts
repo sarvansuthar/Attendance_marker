@@ -29,7 +29,7 @@ export function tokenForSlot(sessionId: string, slot: number) {
   return { token: `${payload}.${signature}`, issuedAt: new Date(issuedAt), expiresAt: new Date(expiresAt) };
 }
 
-export function verifyQrToken(token: string) {
+export function verifyQrToken(token: string, now = Date.now()) {
   if (token.length > 1024) return null;
   const [payload, signature, extra] = token.split(".");
   if (!payload || !signature || extra) return null;
@@ -44,7 +44,7 @@ export function verifyQrToken(token: string) {
   try {
     const decoded: unknown = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
     if (!isVerifiedQrToken(decoded)) return null;
-    if (decoded.expiresAt !== decoded.issuedAt + QR_TTL_MS || Date.now() >= decoded.expiresAt) return null;
+    if (decoded.expiresAt !== decoded.issuedAt + QR_TTL_MS || now >= decoded.expiresAt) return null;
     return decoded;
   } catch {
     return null;
