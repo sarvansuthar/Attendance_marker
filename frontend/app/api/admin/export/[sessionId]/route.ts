@@ -21,15 +21,16 @@ export async function GET(request: Request, { params }: { params: Promise<{ sess
       },
     });
     if (!session) return messageResponse("Attendance session not found", 404);
-    const fileBase = `attendance-${safeFilename(session.course.code)}-${session.id}`;
+    const fileBase = `attendance-${safeFilename(session.course.code)}-class-${session.classNumber}-${session.id}`;
     const rows = [
-      ["Student Number", "Name", "Email", "Course", "Class", "Marked At"],
+      ["Student Number", "Name", "Email", "Course", "Section", "Class Number", "Marked At"],
       ...session.records.map((record) => [
         record.student.studentNumber ?? "",
         record.student.user.name ?? "",
         record.student.user.email,
         `${session.course.code} - ${session.course.name}`,
         session.course.className,
+        String(session.classNumber),
         record.markedAt.toISOString(),
       ]),
     ];
@@ -55,6 +56,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ sess
       { width: 34 },
       { width: 32 },
       { width: 20 },
+      { width: 15 },
       { width: 28 },
     ];
     const bytes = Buffer.from(await workbook.xlsx.writeBuffer());

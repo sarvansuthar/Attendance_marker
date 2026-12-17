@@ -4,24 +4,38 @@ import { prisma } from "@/lib/db";
 import { errorResponse, jsonBody, messageResponse } from "@/lib/http";
 import { NextResponse } from "next/server";
 
-const schema = z.object({ courseId: z.string().cuid() });
+const schema = z.object({ sessionId: z.string().cuid() });
 
 export async function POST(request: Request) {
   try {
     const user = await requireRole("ADMIN");
     if (user instanceof Response) return user;
-    const { courseId } = schema.parse(await jsonBody(request));
+    const { sessionId } = schema.parse(await jsonBody(request));
     const session = await prisma.$transaction(async (transaction) => {
-      const course = await transaction.course.findUnique({ where: { id: courseId } });
-      if (!course) return null;
-      const locked = await transaction.course.updateMany({ where: { id: courseId }, data: { name: course.name } });
-      if (!locked.count) return null;
+      const target = await transaction.attendanceSession.findUnique({ where: { id: sessionId } });
+      if (!target) return null;
+      const courseId = target.courseId;
+      const locked = await transaction.$queryRaw<Array<{ id: string }>>`
+        SELECT "id" FROM "Course" WHERE "id" = ${courseId} FOR UPDATE
+      `;
+      if (!locked.length) return null;
       const active = await transaction.attendanceSession.findFirst({
         where: { courseId, status: "ACTIVE" },
         select: { id: true },
       });
       if (active) throw new SessionConflictError();
-      return transaction.attendanceSession.create({ data: { courseId } });
+      const current = await transaction.attendanceSession.findUnique({ where: { id: sessionId } });
+      if (!current) return null;
+      if (current.status !== "PLANNED" && current.status !== "ENDED") throw new SessionConflictError();
+      return transaction.attendanceSession.update({
+        where: { id: sessionId },
+        data: {
+          status: "ACTIVE",
+          endedAt: null,
+          generation: { increment: 1 },
+          ...(current.status === "PLANNED" ? { startedAt: new Date() } : {}),
+        },
+      });
     });
     if (!session) return messageResponse("Course not found", 404);
     return NextResponse.json({ session }, { status: 201 });

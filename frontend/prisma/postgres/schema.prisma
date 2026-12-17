@@ -77,6 +77,8 @@ model Enrollment {
 model AttendanceSession {
   id        String                   @id @default(cuid())
   courseId  String
+  classNumber Int
+  generation Int                     @default(0)
   startedAt DateTime                 @default(now())
   endedAt   DateTime?
   status    String                   @default("ACTIVE")
@@ -87,6 +89,7 @@ model AttendanceSession {
 
   @@index([status, startedAt])
   @@index([courseId, status])
+  @@unique([courseId, classNumber])
 }
 
 model QRToken {
@@ -107,6 +110,7 @@ model PendingAttendanceClaim {
   id          String            @id @default(cuid())
   tokenHash   String            @unique
   sessionId   String
+  generation  Int               @default(0)
   qrTokenId   String
   browserHash String
   studentId   String?

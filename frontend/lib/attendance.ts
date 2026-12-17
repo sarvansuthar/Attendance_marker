@@ -15,7 +15,7 @@ export class AttendanceFlowError extends Error {
 
 // Shared locks allow students to check in concurrently while session closure and
 // enrollment removal wait until any in-flight attendance transaction completes.
-export async function recordSignedInAttendance(user: AuthUser, sessionId: string) {
+export async function recordSignedInAttendance(user: AuthUser, sessionId: string, generation: number) {
   if (user.role !== "STUDENT") throw new AttendanceFlowError("Student account required", 403);
   try {
     return await prisma.$transaction(async (transaction) => {
@@ -31,7 +31,7 @@ export async function recordSignedInAttendance(user: AuthUser, sessionId: string
         JOIN "Course" AS c ON c."id" = s."courseId"
         JOIN "Enrollment" AS e ON e."courseId" = s."courseId"
         JOIN "Student" AS st ON st."id" = e."studentId"
-        WHERE s."id" = ${sessionId} AND s."status" = 'ACTIVE' AND st."userId" = ${user.id}
+        WHERE s."id" = ${sessionId} AND s."status" = 'ACTIVE' AND s."generation" = ${generation} AND st."userId" = ${user.id}
         FOR SHARE OF s, e
       `;
       const row = rows[0];
@@ -74,7 +74,7 @@ export async function bindPendingClaim(user: AuthUser) {
   await prisma.$transaction(async (transaction) => {
     const activeSession = await transaction.$queryRaw<Array<{ id: string }>>`
       SELECT "id" FROM "AttendanceSession"
-      WHERE "id" = ${claim.sessionId} AND "status" = 'ACTIVE'
+      WHERE "id" = ${claim.sessionId} AND "status" = 'ACTIVE' AND "generation" = ${claim.generation}
       FOR SHARE
     `;
     if (activeSession.length !== 1) throw new AttendanceFlowError("Attendance session has ended", 409);
@@ -121,7 +121,7 @@ export async function completePendingClaim(user: AuthUser) {
       const allowed = await transaction.$queryRaw<Array<{ id: string }>>`
         SELECT s."id" FROM "AttendanceSession" AS s
         JOIN "Enrollment" AS e ON e."courseId" = s."courseId"
-        WHERE s."id" = ${claim.sessionId} AND s."status" = 'ACTIVE' AND e."studentId" = ${student.id}
+        WHERE s."id" = ${claim.sessionId} AND s."status" = 'ACTIVE' AND s."generation" = ${claim.generation} AND e."studentId" = ${student.id}
         FOR SHARE OF s, e
       `;
       if (allowed.length !== 1) throw new AttendanceFlowError("The session has ended or you are not enrolled in this course", 403);

@@ -21,7 +21,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
     const now = Date.now();
     const slot = Math.floor(now / QR_TTL_MS);
-    const { token, issuedAt, expiresAt } = tokenForSlot(session.id, slot);
+    const { token, issuedAt, expiresAt } = tokenForSlot(session.id, slot, session.generation);
     const baseUrl = process.env.APP_URL;
     if (!baseUrl) throw new Error("APP_URL must be configured");
     const scanUrl = new URL("/attendance/scan", baseUrl);

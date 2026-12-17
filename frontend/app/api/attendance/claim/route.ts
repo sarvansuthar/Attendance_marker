@@ -27,13 +27,13 @@ export async function POST(request: Request) {
     if (authUser?.role === "ADMIN") return messageResponse("Student account required to check in", 403);
     if (authUser) {
       if (!(await rateLimit(`claim-student:${authUser.id}`, 10, 60))) return messageResponse("Too many attendance scans. Try again shortly.", 429);
-      const result = await recordSignedInAttendance(authUser, tokenData.sessionId);
+      const result = await recordSignedInAttendance(authUser, tokenData.sessionId, tokenData.generation);
       scheduleCleanup();
       return NextResponse.json({ recorded: true, course: result.course, markedAt: result.attendance.markedAt.toISOString() });
     }
 
     const session = await prisma.attendanceSession.findUnique({ where: { id: tokenData.sessionId } });
-    if (!session || session.status !== "ACTIVE") return messageResponse("QR code is invalid, expired, or its session has ended", 410);
+    if (!session || session.status !== "ACTIVE" || session.generation !== tokenData.generation) return messageResponse("QR code is invalid, expired, or its session has ended", 410);
 
     const qrToken = await prisma.qRToken.upsert({
       where: { sessionId_slot: { sessionId: session.id, slot: tokenData.slot } },
@@ -54,6 +54,7 @@ export async function POST(request: Request) {
       data: {
         tokenHash: hashSecret(claimSecret),
         sessionId: session.id,
+        generation: tokenData.generation,
         qrTokenId: qrToken.id,
         browserHash: hashSecret(browserSecret),
         expiresAt: new Date(Date.now() + 120_000),

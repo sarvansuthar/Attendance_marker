@@ -65,36 +65,44 @@ async function main() {
   const course = await prisma.course.create({data:{code:prefix,name:"Test Course",className:"Test"}});
   try {
   let counter = 0;
+  let classNumber = 0;
   async function student(enrolled = true) {
     const n = ++counter;
     const user = await prisma.user.create({data:{email:`${prefix}-${n}@example.invalid`, role:"STUDENT", student:{create:{}}}, include:{student:true}});
     if (enrolled) await prisma.enrollment.create({data:{studentId:user.student.id,courseId:course.id}});
     return {id:user.id, studentId:user.student.id, role:"STUDENT"};
   }
-  async function session() { return prisma.attendanceSession.create({data:{courseId:course.id}}); }
+  async function session() { return prisma.attendanceSession.create({data:{courseId:course.id,classNumber:++classNumber}}); }
   const s = await session();
   const a = await student();
-  const result = await recordSignedInAttendance(a, s.id);
+  const result = await recordSignedInAttendance(a, s.id, 0);
   assert.equal(result.course.code, prefix);
-  await assert.rejects(recordSignedInAttendance(a, s.id), e => e.status === 409);
-  await assert.rejects(recordSignedInAttendance(await student(false), s.id), e => e.status === 403);
+  await assert.rejects(recordSignedInAttendance(a, s.id, 0), e => e.status === 409);
+  await assert.rejects(recordSignedInAttendance(await student(false), s.id, 0), e => e.status === 403);
+  await prisma.attendanceSession.update({where:{id:s.id},data:{status:"ENDED",endedAt:new Date()}});
+  await prisma.attendanceSession.update({where:{id:s.id},data:{status:"ACTIVE",endedAt:null,generation:{increment:1}}});
+  const lateStudent = await student();
+  await assert.rejects(recordSignedInAttendance(lateStudent, s.id, 0), e => e.status === 403);
+  await assert.rejects(recordSignedInAttendance(a, s.id, 1), e => e.status === 409);
+  await recordSignedInAttendance(lateStudent, s.id, 1);
+  assert.equal(await prisma.attendance.count({where:{sessionId:s.id}}), 2);
   const closed = await session();
   await prisma.attendanceSession.update({where:{id:closed.id},data:{status:"ENDED"}});
-  await assert.rejects(recordSignedInAttendance(await student(), closed.id), e => e.status === 403);
+  await assert.rejects(recordSignedInAttendance(await student(), closed.id, 0), e => e.status === 403);
 
   const concurrent = await session();
   const students = await Promise.all(Array.from({length:20}, () => student()));
-  await Promise.all(students.map(u => recordSignedInAttendance(u, concurrent.id)));
+  await Promise.all(students.map(u => recordSignedInAttendance(u, concurrent.id, 0)));
   assert.equal(await prisma.attendance.count({where:{sessionId:concurrent.id}}), 20);
   const sameStudent = await student();
-  const attempts = await Promise.allSettled([recordSignedInAttendance(sameStudent, concurrent.id), recordSignedInAttendance(sameStudent, concurrent.id)]);
+  const attempts = await Promise.allSettled([recordSignedInAttendance(sameStudent, concurrent.id, 0), recordSignedInAttendance(sameStudent, concurrent.id, 0)]);
   assert.equal(attempts.filter(a => a.status === "fulfilled").length, 1);
   assert.equal(attempts.filter(a => a.status === "rejected" && a.reason.status === 409).length, 1);
 
   const closing = await session();
   const closingStudent = await student();
   const pause = pauseAfterSharedLocks();
-  const checkin = recordSignedInAttendance(closingStudent, closing.id);
+  const checkin = recordSignedInAttendance(closingStudent, closing.id, 0);
   await pause.entered;
   let endFinished = false;
   const end = prisma.attendanceSession.update({where:{id:closing.id},data:{status:"ENDED"}}).then(() => { endFinished = true; });
@@ -102,12 +110,12 @@ async function main() {
   assert.equal(endFinished, false, "session closure must wait for in-flight check-in");
   pause.release();
   await Promise.all([checkin, end]);
-  await assert.rejects(recordSignedInAttendance(await student(), closing.id), e => e.status === 403);
+  await assert.rejects(recordSignedInAttendance(await student(), closing.id, 0), e => e.status === 403);
 
   const removal = await session();
   const removedStudent = await student();
   const pauseRemoval = pauseAfterSharedLocks();
-  const checkinBeforeRemoval = recordSignedInAttendance(removedStudent, removal.id);
+  const checkinBeforeRemoval = recordSignedInAttendance(removedStudent, removal.id, 0);
   await pauseRemoval.entered;
   let removalFinished = false;
   const remove = prisma.enrollment.deleteMany({where:{studentId:removedStudent.studentId,courseId:course.id}}).then(() => { removalFinished = true; });
@@ -115,7 +123,7 @@ async function main() {
   assert.equal(removalFinished, false, "enrollment removal must wait for in-flight check-in");
   pauseRemoval.release();
   await Promise.all([checkinBeforeRemoval, remove]);
-  await assert.rejects(recordSignedInAttendance(removedStudent, await session().then(x=>x.id)), e => e.status === 403);
+  await assert.rejects(recordSignedInAttendance(removedStudent, await session().then(x=>x.id), 0), e => e.status === 403);
 
   const pendingSession = await session();
   const pendingStudent = await student();
@@ -149,6 +157,16 @@ async function main() {
   cookieValues = {pending_attendance:claim3,attendance_browser:browser3};
   await assert.rejects(completePendingClaim(expiredStudent), e => e.status === 410);
 
+  const staleSession = await session();
+  const staleStudent = await student();
+  const staleQr = await prisma.qRToken.create({data:{sessionId:staleSession.id,slot:1238,tokenHash:hash(`${prefix}-old-qr`),expiresAt:new Date(Date.now()+30000)}});
+  const staleClaim = `${prefix}-old-claim`, staleBrowser = `${prefix}-old-browser`;
+  await prisma.pendingAttendanceClaim.create({data:{sessionId:staleSession.id,qrTokenId:staleQr.id,tokenHash:hash(staleClaim),browserHash:hash(staleBrowser),expiresAt:new Date(Date.now()+120000)}});
+  await prisma.attendanceSession.update({where:{id:staleSession.id},data:{generation:{increment:1}}});
+  cookieValues = {pending_attendance:staleClaim,attendance_browser:staleBrowser};
+  await assert.rejects(bindPendingClaim(staleStudent), e => e.status === 409);
+  await assert.rejects(completePendingClaim(staleStudent), e => e.status === 403);
+
   const pendingCloseSession = await session();
   const pendingCloseStudent = await student();
   const qr4 = await prisma.qRToken.create({data:{sessionId:pendingCloseSession.id,slot:1237,tokenHash:hash(`${prefix}-qr4`),expiresAt:new Date(Date.now()+30000)}});
@@ -164,7 +182,7 @@ async function main() {
   assert.equal(pendingEndFinished, false, "pending-claim check-in must protect against concurrent session closure");
   pausePending.release();
   await Promise.all([pendingCheckin, pendingEnd]);
-  console.log("Passed: signed-in scans, duplicates, 20 concurrent students, closure and enrollment races, bound and unbound pending claims, competing students, browser binding, claim expiry, and pending-claim closure race");
+  console.log("Passed: scans, reopening, stale QR generations and claims, duplicates, 20 concurrent students, closure and enrollment races, competing students, browser binding, and claim expiry");
   } finally {
     await prisma.attendanceSession.deleteMany({where:{courseId:course.id}});
     await prisma.course.deleteMany({where:{id:course.id}});

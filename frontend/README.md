@@ -12,6 +12,7 @@ Full-stack attendance portals built with Next.js App Router, TypeScript, Tailwin
 - A QR endpoint issues a deterministic HMAC-signed token for the current 30-second time slot. Signed-in students record attendance directly; a token hash is persisted only when a signed-out student starts a claim. Refreshing the QR does not create database rows. Tokens from previous slots cannot start new claims.
 - A scan first validates the QR on the server. If the student is signed out, the server stores a two-minute, browser-bound pending claim and sets its opaque credential in an HTTP-only cookie. Login redirects to claim completion without carrying the QR token through the login URL.
 - Claim completion verifies the browser binding, authenticated student, enrollment, session state, and expiry in a database transaction. A unique `(sessionId, studentId)` constraint prevents duplicate attendance.
+- Administrators create numbered classes within each course, then start or reopen attendance for a class. Earlier check-ins remain attached to that class; reopening invalidates the previous attendance window's QR codes and pending claims. A class does not count toward attendance percentages until it has been started.
 - Attendance endpoints use database-backed rate-limit buckets.
 - Admin attendance can be exported as CSV or `.xlsx`. Student and course records are managed from the admin portal.
 
@@ -71,7 +72,8 @@ The tests use local test fixtures and check concurrent scans, duplicate preventi
 | `POST /api/admin/students/import` | Admin | Import students from CSV |
 | `GET,POST /api/admin/courses` | Admin | List/create courses and enrollments |
 | `PATCH,DELETE /api/admin/courses/:id` | Admin | Update/delete course |
-| `POST /api/sessions/start` | Admin | Start a course attendance session |
+| `GET,POST /api/sessions` | Admin | List or create numbered classes for a course |
+| `POST /api/sessions/start` | Admin | Start or reopen attendance for a class (`{ "sessionId": "..." }`) |
 | `POST /api/sessions/end` | Admin | End a session (`{ "sessionId": "..." }`) |
 | `GET /api/sessions/:id/qr` | Admin | Get the current scan URL and expiry |
 | `POST /api/attendance/claim` | Public or student, rate-limited | Validate QR and record attendance or create a pending claim |

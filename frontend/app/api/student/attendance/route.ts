@@ -15,7 +15,7 @@ export async function GET() {
           include: {
             course: {
               include: {
-                sessions: { select: { id: true, startedAt: true } },
+                sessions: { where: { status: { not: "PLANNED" } }, select: { id: true, startedAt: true } },
               },
             },
           },
@@ -64,6 +64,7 @@ export async function GET() {
       history: student.attendances.map((record) => ({
         id: record.id,
         markedAt: record.markedAt,
+        classNumber: record.session.classNumber,
         course: record.session.course,
       })),
     });

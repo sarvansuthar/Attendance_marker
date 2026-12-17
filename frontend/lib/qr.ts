@@ -5,6 +5,7 @@ const QR_TTL_MS = 30_000;
 export type VerifiedQrToken = {
   sessionId: string;
   slot: number;
+  generation: number;
   issuedAt: number;
   expiresAt: number;
 };
@@ -21,10 +22,10 @@ export function hashSecret(value: string) {
   return createHash("sha256").update(value).digest("hex");
 }
 
-export function tokenForSlot(sessionId: string, slot: number) {
+export function tokenForSlot(sessionId: string, slot: number, generation: number) {
   const issuedAt = slot * QR_TTL_MS;
   const expiresAt = issuedAt + QR_TTL_MS;
-  const payload = Buffer.from(JSON.stringify({ sessionId, slot, issuedAt, expiresAt })).toString("base64url");
+  const payload = Buffer.from(JSON.stringify({ sessionId, slot, generation, issuedAt, expiresAt })).toString("base64url");
   const signature = createHmac("sha256", signingSecret()).update(payload).digest("base64url");
   return { token: `${payload}.${signature}`, issuedAt: new Date(issuedAt), expiresAt: new Date(expiresAt) };
 }
@@ -55,6 +56,7 @@ function isVerifiedQrToken(value: unknown): value is VerifiedQrToken {
   if (typeof value !== "object" || value === null) return false;
   if (!("sessionId" in value) || typeof value.sessionId !== "string") return false;
   if (!("slot" in value) || typeof value.slot !== "number" || !Number.isInteger(value.slot)) return false;
+  if (!("generation" in value) || typeof value.generation !== "number" || !Number.isInteger(value.generation) || value.generation < 0) return false;
   if (!("issuedAt" in value) || typeof value.issuedAt !== "number") return false;
   if (!("expiresAt" in value) || typeof value.expiresAt !== "number") return false;
   return true;

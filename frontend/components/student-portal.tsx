@@ -7,7 +7,7 @@ type AttendanceSummary = {
   student: { name: string | null; email: string; studentNumber: string | null; department: string | null };
   overall: { attended: number; totalSessions: number; percentage: number };
   courses: Array<{ id: string; code: string; name: string; className: string; attended: number; totalSessions: number; percentage: number }>;
-  history: Array<{ id: string; markedAt: string; course: { code: string; name: string; className: string } }>;
+  history: Array<{ id: string; markedAt: string; classNumber: number; course: { code: string; name: string; className: string } }>;
 };
 
 export function StudentPortal() {
@@ -90,7 +90,7 @@ export function StudentPortal() {
           <section className="card" style={{ marginTop: 22 }}>
             <div className="card-pad" style={{ borderBottom: "1px solid var(--line)" }}><h2 className="section-title">Attendance history</h2></div>
             <div className="table-wrap"><table className="data-table"><thead><tr><th>Course</th><th>Class</th><th>Status</th><th>Marked at</th></tr></thead>
-              <tbody>{data.history.map((item) => <tr key={item.id}><td><strong>{item.course.code}</strong> — {item.course.name}</td><td>{item.course.className}</td><td><span className="pill">Present</span></td><td>{new Date(item.markedAt).toLocaleString()}</td></tr>)}
+              <tbody>{data.history.map((item) => <tr key={item.id}><td><strong>{item.course.code}</strong> — {item.course.name} · Class {item.classNumber}</td><td>{item.course.className}</td><td><span className="pill">Present</span></td><td>{new Date(item.markedAt).toLocaleString()}</td></tr>)}
                 {!data.history.length && <tr><td colSpan={4} className="muted">No attendance has been recorded yet.</td></tr>}
               </tbody>
             </table></div>
